@@ -1,6 +1,6 @@
 @echo off
-REM Windows launcher for the bash entry scripts, for hosts that run hook commands through cmd.exe
-REM with the Windows PATH (Codex commandWindows). Git for Windows normally puts only Git\cmd
+REM Windows launcher for the bash entry scripts, for hosts that run hook commands with the Windows
+REM PATH (Codex commandWindows, through PowerShell). Git for Windows normally puts only Git\cmd
 REM (git.exe) on that PATH, so a bare "bash" fails with exit code 1.
 REM Bash lookup adapted from obra/superpowers hooks/run-hook.cmd (MIT). No labels: cmd.exe
 REM misparses labels in LF files.

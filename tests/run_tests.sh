@@ -268,7 +268,7 @@ check "antigravity: root plugin.json keys within \$schema/name/description" \
 check "antigravity: root plugin.json is not an Agent Plugins manifest" '! js plugin.json "d[\"\$schema\"]" | grep -q agent-plugins.org'
 check "copilot: .plugin/plugin.json shadows root plugin.json" '[ -f "$PLUGIN/.plugin/plugin.json" ]'
 for m in .claude-plugin/plugin.json .codex-plugin/plugin.json .cursor-plugin/plugin.json .plugin/plugin.json gemini-extension.json; do
-	check "version: $m is 0.3.0" '[ "$(js "$m" "d[\"version\"]")" = 0.3.0 ]'
+	check "version: $m is 0.3.1" '[ "$(js "$m" "d[\"version\"]")" = 0.3.1 ]'
 done
 readme_shape() { python3 -I -c '
 import re, sys
@@ -279,19 +279,28 @@ check "README.zh-CN.md: same headings count and bash blocks as README.md" \
 check "gemini-extension.json: name, MCP cwd and launcher" \
 	'[ "$(js gemini-extension.json "d[\"name\"]")" = godot-dev ] && [ "$(js gemini-extension.json "d[\"mcpServers\"][\"godot-ai\"][\"cwd\"]")" = "\${workspacePath}" ] && js gemini-extension.json "d[\"mcpServers\"][\"godot-ai\"][\"args\"]" | grep -q "godot-ai-mcp.sh.*gemini"'
 
-# 10. Windows: Codex runs hooks through cmd.exe with the Windows PATH, which usually has Git's cmd\
-# folder (git.exe only) but not bash. Run the Codex commandWindows the same way.
+# 10. Windows: Codex passes commandWindows to `powershell.exe -NoProfile -Command`, where a leading
+# quoted path is a string, not a call. Run it through that and cmd.exe (which 0.3.0 assumed), with
+# the Windows PATH, which usually has Git's cmd\ folder (git.exe only) but not bash.
 if [ -x /c/Windows/System32/cmd.exe ] && command -v cygpath >/dev/null; then
 	wcmd=$(js hooks/codex-hooks.json 'd["hooks"]["SessionStart"][0]["hooks"][0].get("commandWindows", "")')
 	wcmd=${wcmd//\$\{CLAUDE_PLUGIN_ROOT\}/$(cygpath -w "$PLUGIN")}
 	printf '@%s\r\n' "$wcmd" > "$WORK/codex-hook.cmd"
-	winhook() { (cd "$1" && PATH="/c/Windows/System32:/c/Windows" /c/Windows/System32/cmd.exe //d //c "$(cygpath -w "$WORK/codex-hook.cmd")"); }
-	o=$(winhook "$P"); rc=$?
-	check "windows: Codex hook without bash on PATH reports the project" \
-		'[ -n "$wcmd" ] && [ "$rc" = 0 ] && printf "%s" "$o" | grep -q "project detected"' "rc=$rc cmd=$wcmd out=$o"
-	o=$(winhook "$WORK/plain"); rc=$?
-	check "windows: Codex hook without bash on PATH is silent outside Godot" \
-		'[ -n "$wcmd" ] && [ "$rc" = 0 ] && [ -z "$o" ]' "rc=$rc out=$o"
+	ps=/c/Windows/System32/WindowsPowerShell/v1.0
+	winhook() { # shell dir
+		(cd "$2" && PATH="/c/Windows/System32:/c/Windows:$ps" && case $1 in
+			powershell) "$ps/powershell.exe" -NoProfile -Command "$wcmd" ;;
+			cmd) /c/Windows/System32/cmd.exe //d //c "$(/usr/bin/cygpath -w "$WORK/codex-hook.cmd")" ;;
+		esac)
+	}
+	for shell in powershell cmd; do
+		o=$(winhook "$shell" "$P" 2>&1); rc=$?
+		check "windows: Codex hook through $shell without bash on PATH reports the project" \
+			'[ -n "$wcmd" ] && [ "$rc" = 0 ] && printf "%s" "$o" | grep -q "project detected"' "rc=$rc cmd=$wcmd out=$o"
+		o=$(winhook "$shell" "$WORK/plain" 2>&1); rc=$?
+		check "windows: Codex hook through $shell without bash on PATH is silent outside Godot" \
+			'[ -n "$wcmd" ] && [ "$rc" = 0 ] && [ -z "$o" ]' "rc=$rc out=$o"
+	done
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
